@@ -46,6 +46,8 @@ for Fabric. It shares no code with the original.
   each release of this mod says which Nightly it is for.
 - Native mods turned on in the launcher. Native mods run unsandboxed, with your rights; read the
   source before you install any native mod.
+- On servers: Bobby Horizon only shows what the server already sent you, but some servers forbid mods
+  that keep or extend the terrain you see, and an anticheat may flag them. Check the server's rules first.
 
 ## Install
 
