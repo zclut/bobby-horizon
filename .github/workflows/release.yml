@@ -7,10 +7,15 @@
 # - Run it by hand (Actions > Release for a Nightly > Run workflow) to pick a Nightly, or to
 #   rebuild the current one with "force".
 #
-# What it does: moves the pin (`cargo horizon-mod update`), checks the mod crate, compiles the
-# mod into the game with Horizon's own launcher (the real check: mixins and the game-side
-# module only compile there), packs the .hmod, commits the new pin and publishes a release
-# with the .hmod attached. The launcher's "Add from GitHub" installs the newest release.
+# What it does: moves the pin (`cargo horizon-mod update`), checks the mod crate, packs the
+# .hmod, commits the new pin and publishes a release with the .hmod attached. The launcher's
+# "Add from GitHub" installs the newest release.
+#
+# It can't compile the mixins and the game-side module into the game: the launcher only does
+# that on a prepared game (one made from a Minecraft copy). So a release for a new pin is a
+# draft: compile it locally (`horizon-launcher native-build .` on that Nightly), play a
+# little, then publish the draft. A release for the pin already on main (checked that way
+# before it was merged) is published at once.
 name: Release for a Nightly
 
 on:
@@ -44,7 +49,6 @@ jobs:
       # Absolute and outside the checkout (`cargo horizon-mod` packs the checkout; the cache
       # refuses paths with `..`).
       BOBBY_TOOLS: /home/runner/bobby-horizon-tools
-      LAUNCHER_HOME: /home/runner/launcher-home
     steps:
       - uses: actions/checkout@v4
 
@@ -140,7 +144,9 @@ jobs:
         run: |
           set -euo pipefail
           version=$(sed -n 's/^version = "\(.*\)"$/\1/p' horizon-mod.toml)
+          moved=false
           if ! git diff --quiet -- horizon-mod.toml; then
+            moved=true
             IFS=. read -r major minor patch <<< "$version"
             new="$major.$minor.$((patch + 1))"
             sed -i "s/^version = \"$version\"$/version = \"$new\"/" horizon-mod.toml Cargo.toml
@@ -150,6 +156,7 @@ jobs:
           {
             echo "tag=v$version"
             echo "file=bobby_horizon-$version.hmod"
+            echo "moved=$moved"
           } >> "$GITHUB_OUTPUT"
 
       - name: Check the mod crate
@@ -158,39 +165,6 @@ jobs:
           set -euo pipefail
           source tools/horizon-env.sh
           cargo horizon-mod check
-
-      - name: Compile into the game with Horizon's launcher
-        if: steps.target.outputs.skip == 'false'
-        env:
-          NAME: ${{ steps.target.outputs.name }}
-          COMMIT: ${{ steps.target.outputs.commit }}
-        run: |
-          set -euo pipefail
-          # The launcher names a Nightly's game version `nightly-YYYY-MM-DD-<short commit>`.
-          case "$NAME" in
-            *-"${COMMIT:0:7}") version="$NAME" ;;
-            *) version="$NAME-${COMMIT:0:7}" ;;
-          esac
-          # Newest launcher release (tags launcher@X.Y.Z).
-          tag=$(gh release list -R horizon-rust/horizon --limit 100 --json tagName,isDraft \
-            --jq '[.[] | select(.isDraft | not) | .tagName | select(startswith("launcher@"))][0]')
-          echo "Launcher: $tag"
-          mkdir -p "$RUNNER_TEMP/launcher" "$LAUNCHER_HOME"
-          gh release download "$tag" -R horizon-rust/horizon \
-            -p 'horizon-launcher-linux-x86_64.tar.gz' -D "$RUNNER_TEMP/launcher"
-          tar -xzf "$RUNNER_TEMP/launcher/horizon-launcher-linux-x86_64.tar.gz" -C "$RUNNER_TEMP/launcher"
-          launcher=$(find "$RUNNER_TEMP/launcher" -type f -name horizon-launcher | head -1)
-          [ -n "$launcher" ] || { echo "no horizon-launcher in the archive"; exit 1; }
-          chmod +x "$launcher"
-          # The launcher is also the windowed app: it links the X keyboard libraries even
-          # when it only runs a command.
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq libxkbcommon0 libxkbcommon-x11-0 libxcb1
-          # A throwaway home: the launcher keeps its data, the game and the build there.
-          export HOME="$LAUNCHER_HOME" XDG_DATA_HOME="$LAUNCHER_HOME/.local/share" XDG_CONFIG_HOME="$LAUNCHER_HOME/.config"
-          "$launcher" install "$version"
-          # This runs the mod's own code from this repository, on this throwaway runner.
-          "$launcher" native-build . --version "$version" --trust-native-code
 
       - name: Pack the .hmod
         if: steps.target.outputs.skip == 'false'
@@ -229,8 +203,17 @@ jobs:
           NAME: ${{ steps.target.outputs.name }}
           COMMIT: ${{ steps.target.outputs.commit }}
           VERSION: ${{ steps.version.outputs.version }}
+          MOVED: ${{ steps.version.outputs.moved }}
         run: |
           set -euo pipefail
+          # CI can't compile the mod into the game: that needs a prepared game, made from a
+          # Minecraft copy. A new pin is published as a draft, to compile and test locally
+          # (horizon-launcher native-build . on that Nightly) before publishing it by hand.
+          draft=()
+          if [ "$MOVED" = "true" ]; then
+            draft=(--draft)
+            echo "::warning::Draft release $TAG: compile it locally against $NAME, then publish it."
+          fi
           notes=$(printf '%s\n' \
             "Bobby Horizon $VERSION built for Horizon **$NAME** (game build \`$COMMIT\`)." \
             "" \
@@ -244,5 +227,5 @@ jobs:
               --target "$(git rev-parse HEAD)" \
               --title "Bobby Horizon $VERSION for $NAME" \
               --notes "$notes" \
-              --latest
+              "${draft[@]}"
           fi

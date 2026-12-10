@@ -97,9 +97,11 @@ Nightly that has an SDK.
 ### Releases
 
 The **Release for a Nightly** workflow (`.github/workflows/release.yml`) runs every Monday. When a newer
-Nightly with an SDK is out, it moves the pin, compiles the mod into that game build, packs the `.hmod`
-and publishes a release named after the Nightly. Run it by hand from the Actions tab to pick a Nightly,
-or to rebuild the current one.
+Nightly with a served SDK is out, it moves the pin, bumps the patch version, checks the mod crate, packs
+the `.hmod` and makes a **draft** release. CI can't compile the mod into the game (that needs a game
+prepared from a Minecraft copy), so compile and try it locally on that Nightly
+(`horizon-launcher native-build .`), then publish the draft. Run the workflow by hand from the Actions
+tab to pick a Nightly; a version with no release yet for the pin already on `main` is published at once.
 Publishing a release on Horizon's registry: [docs/publishing.md](docs/publishing.md).
 
 ## How it works
