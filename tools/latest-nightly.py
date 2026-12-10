@@ -5,8 +5,11 @@ A native mod can only be built for a build whose `sdk-<commit>` release exists: 
 Nightly gets one. Reads GitHub's public API (set GITHUB_TOKEN for a higher rate limit).
 Standard library only.
 
-Usage: tools/latest-nightly.py [--pages N] [--tag nightly-YYYY-MM-DD]
-  --tag  resolve that Nightly instead of the newest; fails if it has no SDK.
+Usage: tools/latest-nightly.py [--pages N] [--tag nightly-YYYY-MM-DD | --commit SHA]
+  --tag     resolve that Nightly instead of the newest; fails if it has no SDK.
+  --commit  a build by its full commit, e.g. one a later Nightly of the same day displaced
+            (it keeps its SDK but loses its tag). Prints it as the launcher names it,
+            `nightly-<date>-<short commit>`.
 """
 import json
 import os
@@ -41,6 +44,17 @@ def has_sdk(commit: str) -> bool:
 def main() -> int:
     pages = int(sys.argv[sys.argv.index("--pages") + 1]) if "--pages" in sys.argv else 5
     tag = sys.argv[sys.argv.index("--tag") + 1] if "--tag" in sys.argv else None
+    commit = sys.argv[sys.argv.index("--commit") + 1] if "--commit" in sys.argv else None
+    if commit is not None:
+        if not re.fullmatch(r"[0-9a-f]{40}", commit):
+            print(f"not a full commit: {commit!r}", file=sys.stderr)
+            return 2
+        if not has_sdk(commit):
+            print(f"{commit[:7]} has no SDK: native mods cannot be built for it", file=sys.stderr)
+            return 1
+        sdk = get(f"https://github.com/horizon-rust/horizon/releases/download/sdk-{commit}/sdk.json")
+        print(f"nightly-{sdk['build']['date']}-{commit[:7]}", commit)
+        return 0
     if tag is not None:
         if not NIGHTLY.match(tag):
             print(f"not a Nightly tag: {tag!r}", file=sys.stderr)

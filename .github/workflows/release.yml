@@ -18,7 +18,7 @@ on:
   workflow_dispatch:
     inputs:
       nightly:
-        description: "Nightly tag, e.g. nightly-2026-11-22 (empty: the newest one with an SDK)"
+        description: "Nightly tag (nightly-2026-11-22) or a build's full commit (empty: the newest Nightly with an SDK)"
         required: false
         default: ""
       force:
@@ -52,7 +52,9 @@ jobs:
           FORCE: ${{ inputs.force }}
         run: |
           set -euo pipefail
-          if [ -n "${NIGHTLY:-}" ]; then
+          if [[ "${NIGHTLY:-}" =~ ^[0-9a-f]{40}$ ]]; then
+            read -r name commit < <(python3 -I tools/latest-nightly.py --commit "$NIGHTLY")
+          elif [ -n "${NIGHTLY:-}" ]; then
             read -r name commit < <(python3 -I tools/latest-nightly.py --tag "$NIGHTLY")
           else
             read -r name commit < <(python3 -I tools/latest-nightly.py)
@@ -84,14 +86,24 @@ jobs:
         with:
           path: ${{ env.BOBBY_TOOLS }}
           key: cargo-horizon-mod-${{ runner.os }}-${{ steps.toolrev.outputs.rev }}
+          # Horizon's main moves almost daily: start from the last build and recompile only
+          # what changed.
+          restore-keys: cargo-horizon-mod-${{ runner.os }}-
 
       - name: Install cargo-horizon-mod
         if: steps.target.outputs.skip == 'false'
+        env:
+          REV: ${{ steps.toolrev.outputs.rev }}
         run: |
           set -euo pipefail
           rustup target add wasm32-unknown-unknown
+          # A restored older checkout: move it to main's tip, keeping the build cache.
+          if [ -d "$BOBBY_TOOLS/src/.git" ] && [ "$(git -C "$BOBBY_TOOLS/src" rev-parse HEAD)" != "$REV" ]; then
+            git -C "$BOBBY_TOOLS/src" fetch --depth 1 origin main
+            git -C "$BOBBY_TOOLS/src" checkout -q --force FETCH_HEAD
+            rm -f "$BOBBY_TOOLS/bin/cargo-horizon-mod"
+          fi
           if [ ! -x "$BOBBY_TOOLS/bin/cargo-horizon-mod" ]; then
-            rm -rf "$BOBBY_TOOLS"
             tools/install-horizon-tools.sh main
           fi
 
