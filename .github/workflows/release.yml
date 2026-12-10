@@ -2,7 +2,8 @@
 #
 # A native mod with mixins is exact to one game build, so each Nightly needs its own package.
 # - Every Monday it looks for the newest build whose signed SDK is served
-#   (tools/latest-nightly.py); if the mod's pin already points at it, nothing happens.
+#   (tools/latest-nightly.py); if the mod's pin already points at it and that version's
+#   release exists, nothing happens.
 # - Run it by hand (Actions > Release for a Nightly > Run workflow) to pick a Nightly, or to
 #   rebuild the current one with "force".
 #
@@ -61,10 +62,13 @@ jobs:
           fi
           current=$(sed -n 's/^horizon = "\([0-9a-f]*\)"$/\1/p' horizon-mod.toml)
           echo "Target: $name ($commit); pinned: $current"
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' horizon-mod.toml)
+          # Nothing to do only when the pin is that build and its release is out already.
           skip=false
-          if [ "$commit" = "$current" ] && [ "${FORCE:-false}" != "true" ]; then
+          if [ "$commit" = "$current" ] && [ "${FORCE:-false}" != "true" ] \
+            && gh release view "v$version" >/dev/null 2>&1; then
             skip=true
-            echo "::notice::Already built for $name ($commit). Run by hand with force to rebuild."
+            echo "::notice::v$version is already out for $name ($commit). Run by hand with force to rebuild."
           fi
           {
             echo "name=$name"
