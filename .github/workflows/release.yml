@@ -1,0 +1,190 @@
+# Builds and publishes Bobby Horizon for a Horizon Nightly.
+#
+# A native mod with mixins is exact to one game build, so each Nightly needs its own package.
+# - Every Monday it looks for the newest Nightly that has an SDK; if the mod's pin already
+#   points at it, nothing happens.
+# - Run it by hand (Actions > Release for a Nightly > Run workflow) to pick a Nightly, or to
+#   rebuild the current one with "force".
+#
+# What it does: moves the pin (`cargo horizon-mod update`), checks the mod crate, compiles the
+# mod into the game with Horizon's own launcher (the real check: mixins and the game-side
+# module only compile there), packs the .hmod, commits the new pin and publishes a release
+# with the .hmod attached. The launcher's "Add from GitHub" installs the newest release.
+name: Release for a Nightly
+
+on:
+  schedule:
+    - cron: "0 6 * * 1" # Mondays, 06:00 UTC
+  workflow_dispatch:
+    inputs:
+      nightly:
+        description: "Nightly tag, e.g. nightly-2026-11-22 (empty: the newest one with an SDK)"
+        required: false
+        default: ""
+      force:
+        description: "Build and release even if the pin already points at that build"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      BOBBY_TOOLS: ${{ github.workspace }}/../bobby-horizon-tools
+      LAUNCHER_HOME: ${{ github.workspace }}/../launcher-home
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pick the Nightly
+        id: target
+        env:
+          NIGHTLY: ${{ inputs.nightly }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          set -euo pipefail
+          if [ -n "${NIGHTLY:-}" ]; then
+            read -r name commit < <(python3 -I tools/latest-nightly.py --tag "$NIGHTLY")
+          else
+            read -r name commit < <(python3 -I tools/latest-nightly.py)
+          fi
+          current=$(sed -n 's/^horizon = "\([0-9a-f]*\)"$/\1/p' horizon-mod.toml)
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' horizon-mod.toml)
+          echo "Target: $name ($commit); pinned: $current; mod version $version"
+          skip=false
+          if [ "$commit" = "$current" ] && [ "${FORCE:-false}" != "true" ]; then
+            skip=true
+            echo "::notice::Already built for $name ($commit). Run by hand with force to rebuild."
+          fi
+          {
+            echo "name=$name"
+            echo "commit=$commit"
+            echo "version=$version"
+            echo "skip=$skip"
+            echo "tag=v$version-$name"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Find the cargo-horizon-mod revision
+        if: steps.target.outputs.skip == 'false'
+        id: toolrev
+        run: echo "rev=$(git ls-remote https://github.com/horizon-rust/horizon refs/heads/main | cut -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache cargo-horizon-mod
+        if: steps.target.outputs.skip == 'false'
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.BOBBY_TOOLS }}
+          key: cargo-horizon-mod-${{ runner.os }}-${{ steps.toolrev.outputs.rev }}
+
+      - name: Install cargo-horizon-mod
+        if: steps.target.outputs.skip == 'false'
+        run: |
+          set -euo pipefail
+          rustup target add wasm32-unknown-unknown
+          if [ ! -x "$BOBBY_TOOLS/bin/cargo-horizon-mod" ]; then
+            rm -rf "$BOBBY_TOOLS"
+            tools/install-horizon-tools.sh main
+          fi
+
+      - name: Move the pin to the Nightly
+        if: steps.target.outputs.skip == 'false'
+        env:
+          COMMIT: ${{ steps.target.outputs.commit }}
+        run: |
+          set -euo pipefail
+          source tools/horizon-env.sh
+          cargo horizon-mod update --horizon "$COMMIT"
+          git diff --stat
+
+      - name: Check the mod crate
+        if: steps.target.outputs.skip == 'false'
+        run: |
+          set -euo pipefail
+          source tools/horizon-env.sh
+          cargo horizon-mod check
+
+      - name: Compile into the game with Horizon's launcher
+        if: steps.target.outputs.skip == 'false'
+        env:
+          NAME: ${{ steps.target.outputs.name }}
+          COMMIT: ${{ steps.target.outputs.commit }}
+        run: |
+          set -euo pipefail
+          # The launcher names a Nightly's game version `nightly-YYYY-MM-DD-<short commit>`.
+          case "$NAME" in
+            *-"${COMMIT:0:7}") version="$NAME" ;;
+            *) version="$NAME-${COMMIT:0:7}" ;;
+          esac
+          # Newest launcher release (tags launcher@X.Y.Z).
+          tag=$(gh release list -R horizon-rust/horizon --limit 100 --json tagName,isDraft \
+            --jq '[.[] | select(.isDraft | not) | .tagName | select(startswith("launcher@"))][0]')
+          echo "Launcher: $tag"
+          mkdir -p "$RUNNER_TEMP/launcher" "$LAUNCHER_HOME"
+          gh release download "$tag" -R horizon-rust/horizon \
+            -p 'horizon-launcher-linux-x86_64.tar.gz' -D "$RUNNER_TEMP/launcher"
+          tar -xzf "$RUNNER_TEMP/launcher/horizon-launcher-linux-x86_64.tar.gz" -C "$RUNNER_TEMP/launcher"
+          launcher=$(find "$RUNNER_TEMP/launcher" -type f -name horizon-launcher | head -1)
+          chmod +x "$launcher"
+          # A throwaway home: the launcher keeps its data, the game and the build there.
+          export HOME="$LAUNCHER_HOME" XDG_DATA_HOME="$LAUNCHER_HOME/.local/share" XDG_CONFIG_HOME="$LAUNCHER_HOME/.config"
+          "$launcher" install "$version"
+          # This runs the mod's own code from this repository, on this throwaway runner.
+          "$launcher" native-build . --version "$version" --trust-native-code
+
+      - name: Pack the .hmod
+        if: steps.target.outputs.skip == 'false'
+        run: |
+          set -euo pipefail
+          source tools/horizon-env.sh
+          cargo horizon-mod build
+          cargo horizon-mod check target/horizon-mod/bobby_horizon.hmod
+
+      - name: Commit the new pin
+        if: steps.target.outputs.skip == 'false'
+        env:
+          NAME: ${{ steps.target.outputs.name }}
+        run: |
+          set -euo pipefail
+          if git diff --quiet -- horizon-mod.toml Cargo.lock; then
+            echo "Pin unchanged."
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add horizon-mod.toml Cargo.lock
+            git commit -m "Build for Horizon $NAME"
+            git push
+          fi
+
+      - name: Publish the release
+        if: steps.target.outputs.skip == 'false'
+        env:
+          TAG: ${{ steps.target.outputs.tag }}
+          NAME: ${{ steps.target.outputs.name }}
+          COMMIT: ${{ steps.target.outputs.commit }}
+          VERSION: ${{ steps.target.outputs.version }}
+        run: |
+          set -euo pipefail
+          notes=$(printf '%s\n' \
+            "Bobby Horizon $VERSION built for Horizon **$NAME** (game build \`$COMMIT\`)." \
+            "" \
+            "This package only runs on that exact Nightly. Install it from the Horizon launcher with" \
+            "**Mods > Add from GitHub** with \`https://github.com/zclut/bobby-horizon\`, or copy \`bobby_horizon.hmod\` into" \
+            "your game folder's \`horizon-native-mods/\` and run \`horizon-launcher native-build\`.")
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" target/horizon-mod/bobby_horizon.hmod --clobber
+          else
+            gh release create "$TAG" target/horizon-mod/bobby_horizon.hmod \
+              --target "$(git rev-parse HEAD)" \
+              --title "Bobby Horizon $VERSION for $NAME" \
+              --notes "$notes" \
+              --latest
+          fi

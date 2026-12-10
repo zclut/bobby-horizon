@@ -1,0 +1,46 @@
+id = "bobby_horizon"
+name = "Bobby Horizon"
+version = "0.1.0"
+description = "Keeps the chunks you have seen on a server and shows them past the server's view distance, as real chunks. Inspired by the Bobby mod."
+authors = ["zClut"]
+license = "LGPL-3.0-or-later"
+credits = "Inspired by Bobby by Johni0702. A clean Rust reimplementation for Horizon; no code from the original."
+homepage = "https://github.com/zclut/bobby-horizon"
+issues = "https://github.com/zclut/bobby-horizon/issues"
+# A native mod: Rust in src/, compiled by the launcher against the game build [native] pins.
+api = "0.2"
+side = "client"
+capabilities = ["registries"]
+
+[native]
+game = "26.3"
+horizon = "f1bb66f353cf67f2aa4665293fc75c8d91186fc7"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"
+
+# Game-side code the mixins call: captures, keeps and injects columns (src/game_side/bobby.rs).
+[[native.module]]
+id = "bobby"
+file = "crates/horizon-client/src/game/network/remote_chunks.rs"
+name = "fnr_bobby"
+source = "src/game_side/bobby.rs"
+
+# Every column leaves the client level here: capture it for the cache, and keep the ones
+# within Bobby's distance instead of freeing them.
+[[native.mixin]]
+id = "forget"
+target = "horizon_client::game::remote::level_state::Game<'_>::forget_remote_columns_body"
+kind = "HEAD"
+helper = "src/mixins/forget.rs"
+bindings = [
+    { name = "game", ty = "&mut Game<'_>", value = "&mut *self" },
+    { name = "gone", ty = "&mut horizon_client::fast_hash::FxHashSet<(i32, i32)>", value = "&mut *gone" },
+    { name = "keep_terrain", ty = "bool", value = "keep_terrain" },
+]
+
+# Each frame: tell the hooks where the player is and inject a few cached columns.
+[[native.mixin]]
+id = "update"
+target = "horizon_client::game::world_update::Game<'_>::update_world"
+kind = "HEAD"
+helper = "src/mixins/update.rs"
+bindings = [{ name = "game", ty = "&mut Game<'_>", value = "&mut *self" }]

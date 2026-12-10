@@ -1,0 +1,25 @@
+# Build output and the SDK `cargo horizon-mod` fetches
+/target
+/.horizon
+*.hmod
+
+# Local tool installs (tools/install-horizon-tools.sh keeps them outside the repo by default)
+/.tools
+/cargo-home
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*~
+
+# Python caches from tools/*.py
+__pycache__/
+*.pyc
+
+# Logs and local secrets
+*.log
+.env
+.env.*
