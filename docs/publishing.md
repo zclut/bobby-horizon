@@ -3,6 +3,10 @@
 The upload form at playhorizon.dev can't take `.hmod` mods yet: native mods are published with a pull
 request on [horizon-rust/horizon-mods](https://github.com/horizon-rust/horizon-mods).
 
+Quick way: after the release is out, `python3 tools/registry-pr.py` downloads its file and writes the
+entry (with `sha256` and `published` filled), the icon and the pull request's text into
+`../bobby-horizon-registry-pr/`. By hand:
+
 1. Run the **Release for a Nightly** workflow. It attaches `bobby_horizon-<version>.hmod` to a release of
    this repository and prints the file's SHA-256 in the **Pack the .hmod** step.
 2. Fork horizon-mods. Add `mods/bobby_horizon.toml` (below) and this repository's `icon.png` as
