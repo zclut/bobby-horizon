@@ -1,8 +1,8 @@
 # Builds and publishes Bobby Horizon for a Horizon Nightly.
 #
 # A native mod with mixins is exact to one game build, so each Nightly needs its own package.
-# - Every Monday it looks for the newest Nightly that has an SDK; if the mod's pin already
-#   points at it, nothing happens.
+# - Every Monday it looks for the newest build whose signed SDK is served
+#   (tools/latest-nightly.py); if the mod's pin already points at it, nothing happens.
 # - Run it by hand (Actions > Release for a Nightly > Run workflow) to pick a Nightly, or to
 #   rebuild the current one with "force".
 #
@@ -60,8 +60,7 @@ jobs:
             read -r name commit < <(python3 -I tools/latest-nightly.py)
           fi
           current=$(sed -n 's/^horizon = "\([0-9a-f]*\)"$/\1/p' horizon-mod.toml)
-          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' horizon-mod.toml)
-          echo "Target: $name ($commit); pinned: $current; mod version $version"
+          echo "Target: $name ($commit); pinned: $current"
           skip=false
           if [ "$commit" = "$current" ] && [ "${FORCE:-false}" != "true" ]; then
             skip=true
@@ -72,7 +71,6 @@ jobs:
             echo "commit=$commit"
             echo "version=$version"
             echo "skip=$skip"
-            echo "tag=v$version-$name"
           } >> "$GITHUB_OUTPUT"
 
       - name: Find the cargo-horizon-mod revision
@@ -80,9 +78,10 @@ jobs:
         id: toolrev
         run: echo "rev=$(git ls-remote https://github.com/horizon-rust/horizon refs/heads/main | cut -f1)" >> "$GITHUB_OUTPUT"
 
-      - name: Cache cargo-horizon-mod
+      - name: Restore cargo-horizon-mod
         if: steps.target.outputs.skip == 'false'
-        uses: actions/cache@v4
+        id: toolcache
+        uses: actions/cache/restore@v4
         with:
           path: ${{ env.BOBBY_TOOLS }}
           key: cargo-horizon-mod-${{ runner.os }}-${{ steps.toolrev.outputs.rev }}
@@ -107,6 +106,14 @@ jobs:
             tools/install-horizon-tools.sh main
           fi
 
+      # Saved as soon as the tool is built, so a later failing step doesn't lose the long build.
+      - name: Save cargo-horizon-mod
+        if: steps.target.outputs.skip == 'false' && steps.toolcache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.BOBBY_TOOLS }}
+          key: cargo-horizon-mod-${{ runner.os }}-${{ steps.toolrev.outputs.rev }}
+
       - name: Move the pin to the Nightly
         if: steps.target.outputs.skip == 'false'
         env:
@@ -116,6 +123,30 @@ jobs:
           source tools/horizon-env.sh
           cargo horizon-mod update --horizon "$COMMIT"
           git diff --stat
+
+      # Every published file is a new version: a new pin bumps the patch number
+      # (0.1.0 -> 0.1.1) in horizon-mod.toml and Cargo.toml. A forced rebuild of the same
+      # pin keeps the version.
+      - name: Pick the version
+        if: steps.target.outputs.skip == 'false'
+        id: version
+        env:
+          NAME: ${{ steps.target.outputs.name }}
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' horizon-mod.toml)
+          if ! git diff --quiet -- horizon-mod.toml; then
+            IFS=. read -r major minor patch <<< "$version"
+            new="$major.$minor.$((patch + 1))"
+            sed -i "s/^version = \"$version\"$/version = \"$new\"/" horizon-mod.toml Cargo.toml
+            version="$new"
+          fi
+          echo "Version $version for $NAME"
+          {
+            echo "version=$version"
+            echo "tag=v$version"
+            echo "file=bobby_horizon-$version.hmod"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Check the mod crate
         if: steps.target.outputs.skip == 'false'
@@ -154,47 +185,53 @@ jobs:
 
       - name: Pack the .hmod
         if: steps.target.outputs.skip == 'false'
+        env:
+          FILE: ${{ steps.version.outputs.file }}
         run: |
           set -euo pipefail
           source tools/horizon-env.sh
           cargo horizon-mod build
           cargo horizon-mod check target/horizon-mod/bobby_horizon.hmod
+          cp target/horizon-mod/bobby_horizon.hmod "target/horizon-mod/$FILE"
+          sha256sum "target/horizon-mod/$FILE"
 
       - name: Commit the new pin
         if: steps.target.outputs.skip == 'false'
         env:
           NAME: ${{ steps.target.outputs.name }}
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
-          if git diff --quiet -- horizon-mod.toml Cargo.lock; then
+          if git diff --quiet -- horizon-mod.toml Cargo.toml Cargo.lock; then
             echo "Pin unchanged."
           else
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add horizon-mod.toml Cargo.lock
-            git commit -m "Build for Horizon $NAME"
+            git add horizon-mod.toml Cargo.toml Cargo.lock
+            git commit -m "Bobby Horizon $VERSION for Horizon $NAME"
             git push
           fi
 
       - name: Publish the release
         if: steps.target.outputs.skip == 'false'
         env:
-          TAG: ${{ steps.target.outputs.tag }}
+          TAG: ${{ steps.version.outputs.tag }}
+          FILE: ${{ steps.version.outputs.file }}
           NAME: ${{ steps.target.outputs.name }}
           COMMIT: ${{ steps.target.outputs.commit }}
-          VERSION: ${{ steps.target.outputs.version }}
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
           notes=$(printf '%s\n' \
             "Bobby Horizon $VERSION built for Horizon **$NAME** (game build \`$COMMIT\`)." \
             "" \
             "This package only runs on that exact Nightly. Install it from the Horizon launcher with" \
-            "**Mods > Add from GitHub** with \`https://github.com/zclut/bobby-horizon\`, or copy \`bobby_horizon.hmod\` into" \
+            "**Mods > Add from GitHub** with \`https://github.com/zclut/bobby-horizon\`, or copy the \`.hmod\` into" \
             "your game folder's \`horizon-native-mods/\` and run \`horizon-launcher native-build\`.")
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" target/horizon-mod/bobby_horizon.hmod --clobber
+            gh release upload "$TAG" "target/horizon-mod/$FILE" --clobber
           else
-            gh release create "$TAG" target/horizon-mod/bobby_horizon.hmod \
+            gh release create "$TAG" "target/horizon-mod/$FILE" \
               --target "$(git rev-parse HEAD)" \
               --title "Bobby Horizon $VERSION for $NAME" \
               --notes "$notes" \

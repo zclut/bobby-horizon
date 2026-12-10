@@ -57,7 +57,7 @@ horizon-launcher mods add-github https://github.com/zclut/bobby-horizon --trust-
 horizon-launcher native-build
 ```
 
-**By hand:** download `bobby_horizon.hmod` from the release that matches your Nightly, then:
+**By hand:** download `bobby_horizon-<version>.hmod` from the release that matches your Nightly, then:
 
 1. Copy it into `horizon-native-mods/` in your game folder (the folder with `options.txt`).
 2. Add the line `mod.bobby_horizon:true` to `horizon-mods.txt` in the same folder.
@@ -100,6 +100,7 @@ The **Release for a Nightly** workflow (`.github/workflows/release.yml`) runs ev
 Nightly with an SDK is out, it moves the pin, compiles the mod into that game build, packs the `.hmod`
 and publishes a release named after the Nightly. Run it by hand from the Actions tab to pick a Nightly,
 or to rebuild the current one.
+Publishing a release on Horizon's registry: [docs/publishing.md](docs/publishing.md).
 
 ## How it works
 
