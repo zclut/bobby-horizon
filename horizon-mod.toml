@@ -1,6 +1,6 @@
 id = "bobby_horizon"
 name = "Bobby Horizon"
-version = "0.1.0"
+version = "0.1.1"
 description = "Keeps the chunks you have seen on a server and shows them past the server's view distance, as real chunks. Inspired by the Bobby mod."
 authors = ["zClut"]
 license = "LGPL-3.0-or-later"

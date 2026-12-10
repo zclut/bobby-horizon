@@ -32,7 +32,7 @@ Many servers send only a few chunks around you. **Bobby Horizon** saves the chun
 - **Per server and world**: the cache is kept by server address, dimension and world seed, so the worlds behind one proxy never mix.
 - **The server always wins**: a saved chunk is replaced as soon as the server sends the real one.
 - **Light**: a few chunks load per frame, closest first; about 7 KiB per chunk on disk, in zlib-compressed region files.
-- **Settings** (Options > Mods > Bobby Horizon): turn it on or off, the distance (2 to 64 chunks, 32 by default, never past your render distance), and deleting chunks not seen for a number of days.
+- **Settings** (Options > Mods > Bobby Horizon): turn it on (it starts **off**), the distance (2 to 64 chunks, 32 by default, never past your render distance), and deleting chunks not seen for a number of days.
 
 Works next to Horizon's own Far terrain: Bobby Horizon shows real chunks within your render distance; Far terrain draws its simplified terrain beyond it.
 

@@ -9,13 +9,16 @@ pub const ENABLED: &str = "enabled";
 pub const DISTANCE: &str = "distance";
 pub const DELETE_AFTER_DAYS: &str = "delete_after_days";
 
+/// Off until the player turns it on: some servers don't allow seeing terrain past their view
+/// distance (the registry's rule for such features), so the player checks first.
+const ENABLED_DEFAULT: bool = false;
 const DISTANCE_DEFAULT: f64 = 32.0;
 
 /// Declares every setting. Called from `Hooks::register`; a refused spec is a bug in this
 /// file, so it is reported and the others are still registered.
 pub fn register(registrar: &mut dyn Registrar) {
     let specs = [
-        SettingSpec::toggle(ENABLED, "bobby_horizon.settings.enabled", true)
+        SettingSpec::toggle(ENABLED, "bobby_horizon.settings.enabled", ENABLED_DEFAULT)
             .tooltip("bobby_horizon.settings.enabled.tooltip"),
         SettingSpec::range(DISTANCE, "bobby_horizon.settings.distance", 2.0, 64.0, 1.0, DISTANCE_DEFAULT)
             .tooltip("bobby_horizon.settings.distance.tooltip"),
@@ -43,7 +46,7 @@ impl Settings {
     pub fn read(host: &dyn ClientHost) -> Self {
         let days = host.setting_f64(DELETE_AFTER_DAYS).unwrap_or(0.0).round();
         Settings {
-            enabled: host.setting_bool(ENABLED).unwrap_or(true),
+            enabled: host.setting_bool(ENABLED).unwrap_or(ENABLED_DEFAULT),
             distance: host.setting_f64(DISTANCE).unwrap_or(DISTANCE_DEFAULT).round() as i32,
             delete_after: (days >= 1.0).then(|| Duration::from_secs(days as u64 * 86_400)),
         }

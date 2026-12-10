@@ -71,7 +71,7 @@ In game: **Options > Mods > Bobby Horizon**.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| Keep chunks | On | Turns the mod on or off. |
+| Keep chunks | Off | Turns the mod on or off. Off until you turn it on: check the server's rules first. |
 | Distance | 32 | How far (in chunks) saved chunks are shown. Your render distance is still the limit. |
 | Delete unused chunks after (days) | 0 (never) | Deletes chunks you have not seen for that many days, when you join the server. |
 
