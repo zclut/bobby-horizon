@@ -41,8 +41,10 @@ jobs:
     env:
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      BOBBY_TOOLS: ${{ github.workspace }}/../bobby-horizon-tools
-      LAUNCHER_HOME: ${{ github.workspace }}/../launcher-home
+      # Absolute and outside the checkout (`cargo horizon-mod` packs the checkout; the cache
+      # refuses paths with `..`).
+      BOBBY_TOOLS: /home/runner/bobby-horizon-tools
+      LAUNCHER_HOME: /home/runner/launcher-home
     steps:
       - uses: actions/checkout@v4
 
@@ -178,7 +180,12 @@ jobs:
             -p 'horizon-launcher-linux-x86_64.tar.gz' -D "$RUNNER_TEMP/launcher"
           tar -xzf "$RUNNER_TEMP/launcher/horizon-launcher-linux-x86_64.tar.gz" -C "$RUNNER_TEMP/launcher"
           launcher=$(find "$RUNNER_TEMP/launcher" -type f -name horizon-launcher | head -1)
+          [ -n "$launcher" ] || { echo "no horizon-launcher in the archive"; exit 1; }
           chmod +x "$launcher"
+          # The launcher is also the windowed app: it links the X keyboard libraries even
+          # when it only runs a command.
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libxkbcommon0 libxkbcommon-x11-0 libxcb1
           # A throwaway home: the launcher keeps its data, the game and the build there.
           export HOME="$LAUNCHER_HOME" XDG_DATA_HOME="$LAUNCHER_HOME/.local/share" XDG_CONFIG_HOME="$LAUNCHER_HOME/.config"
           "$launcher" install "$version"
