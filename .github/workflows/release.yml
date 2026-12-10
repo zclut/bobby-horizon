@@ -69,7 +69,6 @@ jobs:
           {
             echo "name=$name"
             echo "commit=$commit"
-            echo "version=$version"
             echo "skip=$skip"
           } >> "$GITHUB_OUTPUT"
 
@@ -143,7 +142,6 @@ jobs:
           fi
           echo "Version $version for $NAME"
           {
-            echo "version=$version"
             echo "tag=v$version"
             echo "file=bobby_horizon-$version.hmod"
           } >> "$GITHUB_OUTPUT"
