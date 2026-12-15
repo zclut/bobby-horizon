@@ -50,7 +50,7 @@ jobs:
       # refuses paths with `..`).
       BOBBY_TOOLS: /home/runner/bobby-horizon-tools
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Pick the Nightly
         id: target
@@ -90,7 +90,7 @@ jobs:
       - name: Restore cargo-horizon-mod
         if: steps.target.outputs.skip == 'false'
         id: toolcache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: ${{ env.BOBBY_TOOLS }}
           key: cargo-horizon-mod-${{ runner.os }}-${{ steps.toolrev.outputs.rev }}
@@ -118,7 +118,7 @@ jobs:
       # Saved as soon as the tool is built, so a later failing step doesn't lose the long build.
       - name: Save cargo-horizon-mod
         if: steps.target.outputs.skip == 'false' && steps.toolcache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: ${{ env.BOBBY_TOOLS }}
           key: cargo-horizon-mod-${{ runner.os }}-${{ steps.toolrev.outputs.rev }}
@@ -173,7 +173,17 @@ jobs:
         run: |
           set -euo pipefail
           source tools/horizon-env.sh
-          cargo horizon-mod build
+          # Since horizon fceecadf, `build` packs the .hmod and then compiles the native library
+          # itself, which it refuses for mods with [[native.mixin]]: players' launchers build those.
+          # That refusal is expected; any other error fails the step. `check` vets the package.
+          if ! out=$(cargo horizon-mod build 2>&1); then
+            echo "$out"
+            grep -qF 'not yet supported by direct `cargo horizon-mod build`' <<<"$out" \
+              && test -f target/horizon-mod/bobby_horizon.hmod || exit 1
+            echo "::notice::Packed the .hmod; the native library is left to the launcher (mixins)."
+          else
+            echo "$out"
+          fi
           cargo horizon-mod check target/horizon-mod/bobby_horizon.hmod
           cp target/horizon-mod/bobby_horizon.hmod "target/horizon-mod/$FILE"
           sha256sum "target/horizon-mod/$FILE"
