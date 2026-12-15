@@ -154,6 +154,7 @@ jobs:
           fi
           echo "Version $version for $NAME"
           {
+            echo "version=$version"
             echo "tag=v$version"
             echo "file=bobby_horizon-$version.hmod"
             echo "moved=$moved"
