@@ -88,6 +88,7 @@ def main() -> int:
     toml = get(f"https://raw.githubusercontent.com/{REPO}/{tag}/horizon-mod.toml").decode()
     pin = lambda k: re.search(rf'^{k} = "([0-9a-f]{{40}})"$', toml, re.M).group(1)
     horizon, mixins = pin("horizon"), pin("mixins")
+    game = re.search(r'^game = "([0-9.]+)"$', toml, re.M).group(1)
     date = json.loads(get(f"https://dl.playhorizon.dev/sdk-{horizon}/sdk.json"))["build"]["date"]
     changelog = f"Pinned to Nightly {date} ({horizon[:7]}) and Horizon Mixins {mixins[:7]}."
     if version == "0.1.0":
@@ -102,7 +103,7 @@ def main() -> int:
         "[[versions]]\n"
         f'version = "{version}"\n'
         f'published = "{published}"\n'
-        'game = "26.3"\n'
+        f'game = "{game}"\n'
         f'file = "{file}"\n'
         f'sha256 = "{sha}"\n'
         f"changelog = {json.dumps(changelog)}\n"

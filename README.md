@@ -6,7 +6,7 @@
 
 <p align="center">
   Client-side chunk cache for <a href="https://github.com/horizon-rust/horizon">Horizon</a>
-  (Minecraft Java 26.3 in Rust).<br>
+  (Minecraft Java in Rust).<br>
   Keeps the chunks you have seen on a server so they stay visible past the server's view distance.
 </p>
 
