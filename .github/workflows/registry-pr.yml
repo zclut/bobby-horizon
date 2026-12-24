@@ -1,0 +1,109 @@
+# Opens the pull request on horizon-rust/horizon-mods for a published release.
+#
+# "Release for a Nightly" leaves each new Nightly's version as a draft release. Its file can't
+# be downloaded while it is a draft, and the registry downloads it, so this runs when the
+# release is published. It adds the version's record to the live entry and changes nothing else.
+#
+# The registry refuses a native mod without its author's build proof. When docs/VALIDATION.md on
+# main has no "## <version>" section, the pull request opens as a draft; add the section and run
+# this by hand (Actions > Registry pull request) to update the text and mark it ready.
+#
+# Needs the secret REGISTRY_TOKEN: a classic token of the entry's owner with the scopes
+# `public_repo` and `workflow` (docs/publishing.md). GITHUB_TOKEN can't write to other repositories.
+name: Registry pull request
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Published version, such as 0.1.3 (empty: the one in horizon-mod.toml)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: registry-pr
+  cancel-in-progress: false
+
+jobs:
+  pull-request:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      UPSTREAM: horizon-rust/horizon-mods
+      FORK: zclut/horizon-mods
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main # docs/VALIDATION.md is written after the tag
+          persist-credentials: false
+
+      - name: Write the entry
+        id: entry
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+          INPUT: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          version="${INPUT:-${TAG#v}}"
+          version="${version:-$(sed -n 's/^version = "\(.*\)"$/\1/p' horizon-mod.toml)}"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Not a version: $version"; exit 1; }
+          git clone -q --filter=blob:none "https://github.com/$UPSTREAM.git" "$RUNNER_TEMP/horizon-mods"
+          live="$RUNNER_TEMP/horizon-mods/mods/bobby_horizon.toml"
+          if grep -qxF "version = \"$version\"" "$live"; then
+            echo "::notice::$version is already on the registry."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          python3 -I tools/registry-pr.py --version "$version" --entry "$live" --out "$RUNNER_TEMP/pr"
+          cp "$RUNNER_TEMP/pr/mods/bobby_horizon.toml" "$live"
+          git -C "$RUNNER_TEMP/horizon-mods" diff
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Open or update the pull request
+        if: steps.entry.outputs.skip == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+          VERSION: ${{ steps.entry.outputs.version }}
+        run: |
+          set -euo pipefail
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::The secret REGISTRY_TOKEN is missing: see docs/publishing.md."
+            exit 1
+          fi
+          text="$RUNNER_TEMP/pr/PULL_REQUEST.md"
+          title=$(sed -n '1s/^Title: //p' "$text")
+          tail -n +5 "$text" > "$RUNNER_TEMP/body.md"
+          draft=false
+          if grep -q '^- Native build proof: not recorded' "$RUNNER_TEMP/body.md"; then draft=true; fi
+
+          branch="bobby-horizon-$VERSION"
+          cd "$RUNNER_TEMP/horizon-mods"
+          gh auth setup-git
+          git config user.name "zclut"
+          git config user.email "58002673+zclut@users.noreply.github.com"
+          git checkout -q -b "$branch"
+          git commit -q -m "$title" -- mods/bobby_horizon.toml
+
+          # REST calls: `gh pr edit` asks for scopes this token doesn't need.
+          url=$(gh api "repos/$UPSTREAM/pulls?state=open&head=${FORK%%/*}:$branch" --jq '.[0].html_url // empty')
+          if [ -z "$url" ]; then
+            git push -q --force "https://github.com/$FORK.git" "HEAD:refs/heads/$branch"
+            url=$(gh api "repos/$UPSTREAM/pulls" -f title="$title" -f head="${FORK%%/*}:$branch" -f base=main \
+              -F body=@"$RUNNER_TEMP/body.md" -F draft="$draft" --jq .html_url)
+          else
+            # The branch stays as it is: a reviewer may have changed it.
+            gh api -X PATCH "repos/$UPSTREAM/pulls/${url##*/}" -f title="$title" \
+              -F body=@"$RUNNER_TEMP/body.md" --silent
+            if [ "$draft" = "false" ]; then gh pr ready "$url"; fi
+          fi
+          echo "::notice::$url"
+          echo "$url" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$draft" = "true" ]; then
+            echo "::warning::Draft pull request: record the native build of $VERSION in docs/VALIDATION.md on main, then run this workflow by hand with that version."
+          fi

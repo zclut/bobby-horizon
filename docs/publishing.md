@@ -3,6 +3,24 @@
 The upload form at playhorizon.dev can't take `.hmod` mods yet: native mods are published with a pull
 request on [horizon-rust/horizon-mods](https://github.com/horizon-rust/horizon-mods).
 
+## Automatic, for a new Nightly
+
+1. **Release for a Nightly** leaves the new version as a draft release.
+2. Compile it locally on that Nightly and add a `## <version>` section to `docs/VALIDATION.md` on `main`.
+   The registry refuses a native mod without this proof.
+3. Publish the draft release. The **Registry pull request** workflow (`.github/workflows/registry-pr.yml`)
+   adds the version to the live entry and opens the pull request from the `zclut/horizon-mods` fork.
+
+If you publish before step 2, the pull request opens as a draft. Add the section, then run the workflow by
+hand with the version: it updates the text and marks the pull request ready. Run it by hand too for a
+release that **Release for a Nightly** published at once: GitHub starts no workflow for those.
+
+It needs the repository secret `REGISTRY_TOKEN`: a classic personal access token of `zclut` with the scopes
+`public_repo` and `workflow`. Fine-grained tokens can't open pull requests on another owner's repository;
+`workflow` lets it push a branch that carries horizon-mods' own workflow files. Give it an expiry date.
+
+## By hand
+
 Quick way: after the release is out, `python3 tools/registry-pr.py` downloads its file and writes the
 entry (with `sha256` and `published` filled), the icon and the pull request's text into
 `../bobby-horizon-registry-pr/`. By hand:

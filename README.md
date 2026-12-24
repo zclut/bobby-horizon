@@ -104,7 +104,7 @@ the `.hmod` and makes a **draft** release. CI can't compile the mod into the gam
 prepared from a Minecraft copy), so compile and try it locally on that Nightly
 (`horizon-launcher native-build .`), then publish the draft. Run the workflow by hand from the Actions
 tab to pick a Nightly; a version with no release yet for the pin already on `main` is published at once.
-Publishing a release on Horizon's registry: [docs/publishing.md](docs/publishing.md).
+Publishing the draft opens the pull request on Horizon's registry: [docs/publishing.md](docs/publishing.md).
 
 ## How it works
 

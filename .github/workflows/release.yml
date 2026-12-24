@@ -14,7 +14,8 @@
 # It can't compile the mixins and the game-side module into the game: the launcher only does
 # that on a prepared game (one made from a Minecraft copy). So a release for a new pin is a
 # draft: compile it locally (`horizon-launcher native-build .` on that Nightly), play a
-# little, then publish the draft. A release for the pin already on main (checked that way
+# little, then publish the draft: that opens the pull request on Horizon's registry
+# (registry-pr.yml). A release for the pin already on main (checked that way
 # before it was merged) is published at once.
 name: Release for a Nightly
 
@@ -223,7 +224,7 @@ jobs:
           draft=()
           if [ "$MOVED" = "true" ]; then
             draft=(--draft)
-            echo "::warning::Draft release $TAG: compile it locally against $NAME, then publish it."
+            echo "::warning::Draft release $TAG: compile it locally against $NAME, then publish it (that opens the registry's pull request)."
           fi
           notes=$(printf '%s\n' \
             "Bobby Horizon $VERSION built for Horizon **$NAME** (game build \`$COMMIT\`)." \
