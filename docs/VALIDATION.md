@@ -4,6 +4,39 @@ Each version published on Horizon's registry is compiled into the exact Nightly 
 submitted. CI can't do this step: the launcher only builds native mods on a game prepared from a
 Minecraft copy. Newest first.
 
+## 0.1.4
+
+| | |
+| --- | --- |
+| Source | `main` at `10002df` with the pin moved to this Nightly and the version set to 0.1.4, as the release workflow does |
+| Package | `bobby_horizon-0.1.4.hmod`, 39922 bytes, SHA-256 `b116a29a8d37cbef89ca1267db55049c674b181d637166713effdea8fa74d1da` |
+| Horizon | Nightly 2026-12-24, build `ee172b7b26ebc080a62d0914363e5e3c4de68c84` (`[native] horizon`), Minecraft 26.4.1 |
+| Horizon Mixins | `4b21053b491513f3991272cca1898e39889de06c` (`[native] mixins`) |
+| Launcher | horizon-launcher 0.2.111, Rust 1.99.1 (the launcher's own) |
+| Host | macOS 26.6.2, aarch64-apple-darwin |
+| Date | 2026-12-24, 14:19 UTC |
+
+Steps: `cargo horizon-mod check` on the package (passes, exact-build-only), then the package unpacked into
+a folder and compiled into the game in an instance made for this check:
+
+```text
+$ horizon-launcher native-build <unpacked package> --instance bobby-build-check --version nightly-2026-12-24-ee172b7
+Checking 1 mod
+Using the mod tools for the Dec 24 update kept from an earlier build
+Prebuilt game: only the mods compile (optimized)
+Compiling the mods against the prebuilt game
+Compiling bobby_horizon (1 of 1)
+Installing the build
+Your mods are built (took 4 s).
+native-ee172b7-41658c25a502 built and selected for its instance.
+```
+
+Exit status 0. The build holds `libbobby_horizon.dylib` (413928 bytes, SHA-256
+`eea4b7e4cf1cb27c9c7f4b15c2be472575856402c0b0cb3a38a50d38d8e22687`). This checks that it compiles; this
+version was not played.
+
+Unit tests: `src/cache.rs` 6 passed, `src/bridge.rs` 2 passed (`rustc --test`).
+
 ## 0.1.1
 
 | | |
